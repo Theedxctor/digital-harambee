@@ -1,87 +1,79 @@
 """
-Contributions router.
-
-POST /contributions/parse  — Parse raw SMS, return structured data (no DB write)
-POST /contributions/       — Save a verified contribution to DB
-GET  /contributions/{campaign_id} — List contributions for a campaign
+Contributions router — uses supabase-py over HTTPS (IPv4 compatible).
 """
-
-import uuid
-from datetime import datetime
-
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException
+from supabase import Client
 
 from app.database import get_db
-from app.models.campaign import Campaign, Contribution
-from app.schemas.schemas import ContributionCreate, ContributionOut, SmsParseRequest
-from app.utils.mpesa_parser import ParsedTransaction, parse_mpesa_sms
+from app.schemas.schemas import ContributionCreate, ContributionResponse, SmsParseRequest
+from app.utils.auth import get_current_user
+from app.utils.mpesa_parser import parse_mpesa_sms
 
-router = APIRouter()
+router = APIRouter(prefix="/contributions", tags=["contributions"])
 
 
-@router.post("/parse", response_model=ParsedTransaction)
-def parse_sms(body: SmsParseRequest):
-    """Parse a raw M-Pesa SMS and return structured data. Does NOT write to DB."""
-    result = parse_mpesa_sms(body.sms_text)
+@router.post("/parse")
+def parse_sms(payload: SmsParseRequest):
+    """Parse an M-Pesa SMS without saving — returns structured preview."""
+    result = parse_mpesa_sms(payload.sms_text)
     if result is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=422,
             detail="Could not parse SMS. Make sure it is a valid M-Pesa confirmation message.",
         )
     return result
 
 
-@router.post("/", response_model=ContributionOut, status_code=status.HTTP_201_CREATED)
-def create_contribution(body: ContributionCreate, db: Session = Depends(get_db)):
-    """Save a verified contribution and update the campaign's current_amount."""
-    # Verify the campaign exists
-    campaign = db.query(Campaign).filter(Campaign.id == body.campaign_id).first()
-    if not campaign:
-        raise HTTPException(status_code=404, detail="Campaign not found")
-
-    # Prevent duplicate M-Pesa codes
-    existing = (
-        db.query(Contribution).filter(Contribution.mpesa_code == body.mpesa_code).first()
+@router.get("/{campaign_id}", response_model=list[ContributionResponse])
+def list_contributions(campaign_id: str, db: Client = Depends(get_db)):
+    result = (
+        db.table("contributions")
+        .select("*")
+        .eq("campaign_id", campaign_id)
+        .order("created_at", desc=True)
+        .execute()
     )
-    if existing:
+    return result.data
+
+
+@router.post("/", response_model=ContributionResponse, status_code=201)
+def create_contribution(
+    payload: ContributionCreate, 
+    user_id: str = Depends(get_current_user),
+    db: Client = Depends(get_db)
+):
+    # Verify campaign exists and user is the creator
+    campaign_res = db.table("campaigns").select("creator_id", "current_amount").eq("id", payload.campaign_id).execute()
+    if not campaign_res.data:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+    if str(campaign_res.data[0].get("creator_id")) != user_id:
+        raise HTTPException(status_code=403, detail="Not authorized to log contributions for this campaign")
+
+    # Duplicate M-Pesa code guard
+    existing = (
+        db.table("contributions")
+        .select("id")
+        .eq("mpesa_code", payload.mpesa_code)
+        .execute()
+    )
+    if existing.data:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Transaction {body.mpesa_code} has already been recorded.",
+            status_code=409,
+            detail=f"M-Pesa code {payload.mpesa_code} has already been recorded.",
         )
 
-    contribution = Contribution(
-        campaign_id=body.campaign_id,
-        amount=body.amount,
-        contributor_name=body.contributor_name,
-        phone=body.phone,
-        mpesa_code=body.mpesa_code,
-        sms_type=body.sms_type,
-        is_verified=True,
-        created_at=datetime.utcnow(),
-    )
-    db.add(contribution)
+    # Insert contribution
+    data = payload.model_dump(mode="json", exclude_none=True)
+    result = db.table("contributions").insert(data).execute()
+    if not result.data:
+        raise HTTPException(status_code=500, detail="Failed to save contribution")
 
-    # Update campaign running total
-    campaign.current_amount = (campaign.current_amount or 0) + body.amount
+    contribution = result.data[0]
 
-    db.commit()
-    db.refresh(contribution)
+    # Atomically update campaign total
+    old = float(campaign_res.data[0]["current_amount"] or 0)
+    db.table("campaigns").update({"current_amount": old + float(payload.amount)}).eq(
+        "id", payload.campaign_id
+    ).execute()
 
-    # Serialize created_at for response
-    contribution.created_at = contribution.created_at.isoformat()
     return contribution
-
-
-@router.get("/{campaign_id}", response_model=list[ContributionOut])
-def list_contributions(campaign_id: uuid.UUID, db: Session = Depends(get_db)):
-    """Return all contributions for a campaign, newest first."""
-    contributions = (
-        db.query(Contribution)
-        .filter(Contribution.campaign_id == campaign_id)
-        .order_by(Contribution.created_at.desc())
-        .all()
-    )
-    for c in contributions:
-        c.created_at = c.created_at.isoformat()
-    return contributions

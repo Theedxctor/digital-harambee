@@ -8,6 +8,7 @@ import {
     Clock,
     ExternalLink,
     Loader2,
+    Lock,
     Receipt,
     Users,
 } from "lucide-react";
@@ -105,9 +106,16 @@ export default function CampaignPage() {
                                 </p>
                             )}
                         </div>
-                        <span className={`badge badge-${campaign.status}`} style={{ height: "fit-content", fontSize: 13, padding: "6px 14px" }}>
-                            {campaign.status}
-                        </span>
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end", height: "fit-content" }}>
+                            {campaign.is_private && (
+                                <span className="badge" style={{ background: "rgba(255,255,255,0.1)", color: "#fff", display: "inline-flex", alignItems: "center", gap: 4, height: "fit-content", fontSize: 13, padding: "6px 14px", border: "1px solid rgba(255,255,255,0.2)" }}>
+                                    <Lock size={12} /> Private
+                                </span>
+                            )}
+                            <span className={`badge badge-${campaign.status}`} style={{ height: "fit-content", fontSize: 13, padding: "6px 14px" }}>
+                                {campaign.status}
+                            </span>
+                        </div>
                     </div>
 
                     {/* Progress */}

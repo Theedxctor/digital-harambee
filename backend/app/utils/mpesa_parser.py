@@ -36,14 +36,18 @@ class ParsedTransaction(BaseModel):
 # ---------------------------------------------------------------------------
 
 # 1. Money Received (person → admin's M-Pesa)
-# Example:
+# Examples (real M-Pesa variations):
 #   RCE4H2KWPS confirmed. You have received Ksh1,000.00 from JOHN DOE 0712345678
 #   on 27/2/26 at 10:23 AM. New M-PESA balance is Ksh5,000.00.
+#
+#   UBQM97NR6L Confirmed.You have received Ksh368.00 from DYLAN  SAISI 0790160321
+#   on 26/2/26 at 3:00 PM  New M-PESA balance is Ksh475.73.
+#   (note: no space after "Confirmed." and double space in name)
 RECEIVED_PATTERN = re.compile(
-    r"(?P<transaction_code>[A-Z0-9]{10})\s+confirmed\.\s+"
+    r"(?P<transaction_code>[A-Z0-9]{10})\s+[Cc]onfirmed\.\s*"  # \s* — space optional
     r"You have received\s+Ksh(?P<amount>[\d,]+\.\d{2})\s+"
-    r"from\s+(?P<name>[A-Z][A-Z\s]+?)\s*"
-    r"(?P<phone>0\d{9})?\s*"
+    r"from\s+(?P<name>[A-Z][A-Z\s]+?)"          # lazy name — stops before phone or 'on'
+    r"\s+(?P<phone>0\d{9})?\s*"                 # phone optional; leading \s+ eats double-spaces
     r"on\s+(?P<date>\d{1,2}/\d{1,2}/\d{2,4})\s+"
     r"at\s+(?P<time>\d{1,2}:\d{2}\s*[AP]M)",
     re.IGNORECASE,

@@ -1,52 +1,52 @@
 """
-Campaigns router.
-
-POST /campaigns/      — Create new campaign
-GET  /campaigns/      — List all active campaigns
-GET  /campaigns/{id}  — Single campaign with live totals
+Campaigns router — uses supabase-py over HTTPS (IPv4 compatible).
 """
-
-import uuid
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from supabase import Client
 
 from app.database import get_db
-from app.models.campaign import Campaign
-from app.schemas.schemas import CampaignCreate, CampaignOut
+from app.schemas.schemas import CampaignCreate, CampaignResponse
+from app.utils.auth import get_current_user
 
-router = APIRouter()
-
-
-@router.post("/", response_model=CampaignOut, status_code=201)
-def create_campaign(body: CampaignCreate, db: Session = Depends(get_db)):
-    campaign = Campaign(
-        title=body.title,
-        description=body.description,
-        target_amount=body.target_amount,
-        category=body.category,
-        created_at=datetime.utcnow(),
-    )
-    db.add(campaign)
-    db.commit()
-    db.refresh(campaign)
-    campaign.created_at = campaign.created_at.isoformat()
-    return campaign
+router = APIRouter(prefix="/campaigns", tags=["campaigns"])
 
 
-@router.get("/", response_model=list[CampaignOut])
-def list_campaigns(db: Session = Depends(get_db)):
-    campaigns = db.query(Campaign).filter(Campaign.status == "active").all()
-    for c in campaigns:
-        c.created_at = c.created_at.isoformat()
-    return campaigns
+@router.get("/", response_model=list[CampaignResponse])
+def list_campaigns(db: Client = Depends(get_db)):
+    """List all public active campaigns."""
+    result = db.table("campaigns").select("*").eq("status", "active").eq("is_private", False).order("created_at", desc=True).execute()
+    return result.data
 
 
-@router.get("/{campaign_id}", response_model=CampaignOut)
-def get_campaign(campaign_id: uuid.UUID, db: Session = Depends(get_db)):
-    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
-    if not campaign:
+@router.get("/me", response_model=list[CampaignResponse])
+def get_my_campaigns(
+    user_id: str = Depends(get_current_user), 
+    db: Client = Depends(get_db)
+):
+    """List campaigns created by the current user."""
+    result = db.table("campaigns").select("*").eq("creator_id", user_id).order("created_at", desc=True).execute()
+    return result.data
+
+
+@router.get("/{campaign_id}", response_model=CampaignResponse)
+def get_campaign(campaign_id: str, db: Client = Depends(get_db)):
+    result = db.table("campaigns").select("*").eq("id", campaign_id).execute()
+    if not result.data:
         raise HTTPException(status_code=404, detail="Campaign not found")
-    campaign.created_at = campaign.created_at.isoformat()
-    return campaign
+    return result.data[0]
+
+
+@router.post("/", response_model=CampaignResponse, status_code=201)
+def create_campaign(
+    payload: CampaignCreate, 
+    user_id: str = Depends(get_current_user),
+    db: Client = Depends(get_db)
+):
+    """Create a new campaign. Requires authentication."""
+    data = payload.model_dump(mode="json", exclude_none=True)
+    data["creator_id"] = user_id
+    
+    result = db.table("campaigns").insert(data).execute()
+    if not result.data:
+        raise HTTPException(status_code=500, detail="Failed to create campaign")
+    return result.data[0]

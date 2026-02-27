@@ -27,6 +27,24 @@ def test_received_with_phone():
     assert "10:23" in result.time
 
 
+def test_received_real_world_no_space_double_space():
+    """Real SMS: 'Confirmed.You' (no space) and 'DYLAN  SAISI' (double space)."""
+    sms = (
+        "UBQM97NR6L Confirmed.You have received Ksh368.00 from DYLAN  SAISI "
+        "0790160321 on 26/2/26 at 3:00 PM  New M-PESA balance is Ksh475.73. "
+        "Earn interest daily on Ziidi MMF,Dial *334#"
+    )
+    result = parse_mpesa_sms(sms)
+    assert result is not None
+    assert result.sms_type == "received"
+    assert result.transaction_code == "UBQM97NR6L"
+    assert result.amount == 368.0
+    assert "Dylan" in result.contributor_name
+    assert "Saisi" in result.contributor_name
+    assert result.phone == "0790160321"
+    assert result.date == "26/2/26"
+
+
 def test_received_without_phone():
     sms = (
         "QGH3K2KWPS confirmed. You have received Ksh500.00 from JANE WANJIKU "

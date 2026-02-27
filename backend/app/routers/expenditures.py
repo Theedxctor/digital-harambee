@@ -1,51 +1,43 @@
 """
-Expenditures router.
-
-POST /expenditures/             — Admin adds expenditure with receipt
-GET  /expenditures/{campaign_id} — List expenditures for a campaign
+Expenditures router — uses supabase-py over HTTPS (IPv4 compatible).
 """
-
-import uuid
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from supabase import Client
 
 from app.database import get_db
-from app.models.campaign import Campaign, Expenditure
-from app.schemas.schemas import ExpenditureCreate, ExpenditureOut
+from app.schemas.schemas import ExpenditureCreate, ExpenditureResponse
+from app.utils.auth import get_current_user
 
-router = APIRouter()
+router = APIRouter(prefix="/expenditures", tags=["expenditures"])
 
 
-@router.post("/", response_model=ExpenditureOut, status_code=201)
-def create_expenditure(body: ExpenditureCreate, db: Session = Depends(get_db)):
-    campaign = db.query(Campaign).filter(Campaign.id == body.campaign_id).first()
-    if not campaign:
+@router.get("/{campaign_id}", response_model=list[ExpenditureResponse])
+def list_expenditures(campaign_id: str, db: Client = Depends(get_db)):
+    result = (
+        db.table("expenditures")
+        .select("*")
+        .eq("campaign_id", campaign_id)
+        .order("created_at", desc=True)
+        .execute()
+    )
+    return result.data
+
+
+@router.post("/", response_model=ExpenditureResponse, status_code=201)
+def create_expenditure(
+    payload: ExpenditureCreate, 
+    user_id: str = Depends(get_current_user),
+    db: Client = Depends(get_db)
+):
+    # Verify campaign ownership
+    campaign_res = db.table("campaigns").select("creator_id").eq("id", payload.campaign_id).execute()
+    if not campaign_res.data:
         raise HTTPException(status_code=404, detail="Campaign not found")
+    if str(campaign_res.data[0].get("creator_id")) != user_id:
+        raise HTTPException(status_code=403, detail="Not authorized to log expenditures for this campaign")
 
-    expenditure = Expenditure(
-        campaign_id=body.campaign_id,
-        amount=body.amount,
-        description=body.description,
-        receipt_url=body.receipt_url,
-        created_at=datetime.utcnow(),
-    )
-    db.add(expenditure)
-    db.commit()
-    db.refresh(expenditure)
-    expenditure.created_at = expenditure.created_at.isoformat()
-    return expenditure
-
-
-@router.get("/{campaign_id}", response_model=list[ExpenditureOut])
-def list_expenditures(campaign_id: uuid.UUID, db: Session = Depends(get_db)):
-    expenditures = (
-        db.query(Expenditure)
-        .filter(Expenditure.campaign_id == campaign_id)
-        .order_by(Expenditure.created_at.desc())
-        .all()
-    )
-    for e in expenditures:
-        e.created_at = e.created_at.isoformat()
-    return expenditures
+    data = payload.model_dump(mode="json", exclude_none=True)
+    result = db.table("expenditures").insert(data).execute()
+    if not result.data:
+        raise HTTPException(status_code=500, detail="Failed to save expenditure")
+    return result.data[0]

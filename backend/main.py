@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import contributions, campaigns, expenditures
+from app.routers import contributions, campaigns, expenditures, mpesa
 
 app = FastAPI(
     title="Digital Harambee API",
@@ -18,9 +18,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(campaigns.router, prefix="/campaigns", tags=["campaigns"])
-app.include_router(contributions.router, prefix="/contributions", tags=["contributions"])
-app.include_router(expenditures.router, prefix="/expenditures", tags=["expenditures"])
+app.include_router(campaigns.router)
+app.include_router(contributions.router)
+app.include_router(expenditures.router)
+app.include_router(mpesa.router)
 
 
 @app.get("/", tags=["health"])

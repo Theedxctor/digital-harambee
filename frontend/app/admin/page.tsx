@@ -6,6 +6,7 @@ import {
     CheckCircle2,
     ChevronRight,
     Clipboard,
+    CreditCard,
     Loader2,
     Plus,
     Receipt,
@@ -15,10 +16,13 @@ import {
 import {
     createCampaign,
     createExpenditure,
-    getCampaigns,
+    getCampaignsMe,
+    initiateStkPush,
     parseSms,
     saveContribution,
 } from "../api-client";
+import { useAuth } from "../auth-context";
+import { useRouter } from "next/navigation";
 import type { Campaign, ParsedTransaction } from "../types";
 
 function formatKsh(n: number) {
@@ -278,7 +282,7 @@ function SmsParserSection({ campaigns }: { campaigns: Campaign[] }) {
 
 // ── New Campaign form ────────────────────────────────────────────────────────
 function NewCampaignSection({ onCreated }: { onCreated: () => void }) {
-    const [form, setForm] = useState({ title: "", description: "", target_amount: "", category: "" });
+    const [form, setForm] = useState({ title: "", description: "", target_amount: "", category: "", is_private: false });
     const [saving, setSaving] = useState(false);
     const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
 
@@ -292,9 +296,10 @@ function NewCampaignSection({ onCreated }: { onCreated: () => void }) {
                 description: form.description || null,
                 target_amount: Number(form.target_amount),
                 category: form.category || null,
+                is_private: form.is_private,
             });
             setToast({ msg: `Campaign "${form.title}" created!`, type: "success" });
-            setForm({ title: "", description: "", target_amount: "", category: "" });
+            setForm({ title: "", description: "", target_amount: "", category: "", is_private: false });
             onCreated();
         } catch (e: unknown) {
             setToast({ msg: e instanceof Error ? e.message : "Failed", type: "error" });
@@ -324,6 +329,10 @@ function NewCampaignSection({ onCreated }: { onCreated: () => void }) {
                                 <option key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</option>
                             ))}
                         </select>
+                    </div>
+                    <div style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 10 }}>
+                        <input id="private-toggle" type="checkbox" checked={form.is_private} onChange={(e) => setForm({ ...form, is_private: e.target.checked })} style={{ width: 18, height: 18, accentColor: "var(--green-400)", cursor: "pointer", margin: 0 }} />
+                        <label htmlFor="private-toggle" style={{ fontSize: 14, color: "var(--text-primary)", cursor: "pointer", userSelect: "none" }}>Make this campaign private (only visible via share link)</label>
                     </div>
                     <div style={{ gridColumn: "1 / -1" }}>
                         <label className="form-label">Description</label>
@@ -403,13 +412,103 @@ function ExpenditureSection({ campaigns }: { campaigns: Campaign[] }) {
     );
 }
 
+// ── STK Push form ─────────────────────────────────────────────────────────────
+function StkPushSection({ campaigns }: { campaigns: Campaign[] }) {
+    const [form, setForm] = useState({ campaign_id: "", phone: "", amount: "", contributor_name: "" });
+    const [sending, setSending] = useState(false);
+    const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
+
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!form.campaign_id || !form.phone || !form.amount) return;
+        setSending(true);
+        try {
+            const campaign = campaigns.find(c => c.id === form.campaign_id);
+            // account_ref can be max 12 chars
+            const ref = campaign ? campaign.title.replace(/[^a-zA-Z0-9]/g, "").substring(0, 12).toUpperCase() : "HARAMBEE";
+
+            const res = await initiateStkPush({
+                campaign_id: form.campaign_id,
+                phone: form.phone,
+                amount: Number(form.amount),
+                account_ref: ref,
+                contributor_name: form.contributor_name.trim() || undefined,
+            });
+            setToast({ msg: `STK Push sent! User should check phone. ${res.customer_message}`, type: "success" });
+            setForm({ ...form, phone: "", amount: "", contributor_name: "" });
+        } catch (e: unknown) {
+            setToast({ msg: e instanceof Error ? e.message : "STK Push failed", type: "error" });
+        } finally {
+            setSending(false);
+        }
+    };
+
+    return (
+        <>
+            {toast && <Toast msg={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
+            <Section title="Request Payment (STK Push)" icon={<CreditCard size={17} />}>
+                <form onSubmit={handleSubmit} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 18 }}>
+                    <div style={{ gridColumn: "1 / -1" }}>
+                        <p style={{ margin: "0 0 16px", fontSize: 13, color: "var(--text-secondary)" }}>
+                            Enter a contributor's phone number and the amount. A payment prompt will appear immediately on their M-Pesa phone. Once they enter their PIN, the contribution will be automatically recorded here.
+                        </p>
+                    </div>
+                    <div>
+                        <label className="form-label">Campaign *</label>
+                        <select id="stk-campaign-select" className="input-field" value={form.campaign_id} onChange={(e) => setForm({ ...form, campaign_id: e.target.value })} required style={{ cursor: "pointer" }}>
+                            <option value="">— Select campaign —</option>
+                            {campaigns.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+                        </select>
+                    </div>
+                    <div>
+                        <label className="form-label">Amount (KSh) *</label>
+                        <input id="stk-amount-input" className="input-field" type="number" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="1000" min={1} required />
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, gridColumn: "1 / -1" }}>
+                        <div>
+                            <label className="form-label">Safaricom Phone Number *</label>
+                            <input id="stk-phone-input" className="input-field" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="0712345678 or 254712345678" required />
+                        </div>
+                        <div>
+                            <label className="form-label">Contributor Name <span style={{ color: "var(--text-muted)", fontSize: 12, fontWeight: 400 }}>(Optional)</span></label>
+                            <input id="stk-name-input" className="input-field" value={form.contributor_name} onChange={(e) => setForm({ ...form, contributor_name: e.target.value })} placeholder="Name to display" />
+                        </div>
+                    </div>
+                    <div style={{ gridColumn: "1 / -1" }}>
+                        <button id="send-stk-btn" className="btn-primary" type="submit" disabled={sending} style={{ minWidth: 200 }}>
+                            {sending ? <Loader2 size={16} style={{ animation: "spin 1s linear infinite" }} /> : <CreditCard size={16} />}
+                            {sending ? "Initiating STK Push…" : "Send STK Push"}
+                        </button>
+                    </div>
+                </form>
+            </Section>
+        </>
+    );
+}
+
 // ── Admin page ───────────────────────────────────────────────────────────────
 export default function AdminPage() {
     const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+    const { user, isLoading } = useAuth();
+    const router = useRouter();
 
-    const refresh = () => getCampaigns().then(setCampaigns).catch(() => { });
+    const refresh = () => getCampaignsMe().then(setCampaigns).catch(() => { });
 
-    useEffect(() => { refresh(); }, []);
+    useEffect(() => {
+        if (!isLoading && !user) {
+            router.push("/auth/login");
+        } else if (user) {
+            refresh();
+        }
+    }, [isLoading, user, router]);
+
+    if (isLoading || !user) {
+        return (
+            <div style={{ height: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <Loader2 size={32} style={{ animation: "spin 1s linear infinite", color: "var(--green-400)" }} />
+            </div>
+        );
+    }
 
     return (
         <div style={{ padding: "40px 24px 80px" }}>
@@ -473,6 +572,7 @@ export default function AdminPage() {
                     </div>
                 )}
 
+                <StkPushSection campaigns={campaigns} />
                 <SmsParserSection campaigns={campaigns} />
                 <NewCampaignSection onCreated={refresh} />
                 <ExpenditureSection campaigns={campaigns} />

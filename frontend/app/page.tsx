@@ -316,15 +316,37 @@ export default function HomePage() {
           {error && (
             <div
               style={{
-                textAlign: "center",
-                padding: "60px 0",
-                color: "#f87171",
+                padding: "32px 36px",
+                background: "rgba(10,26,18,0.8)",
+                border: "1px solid rgba(245,166,35,0.3)",
+                borderRadius: "var(--radius-lg)",
+                maxWidth: 560,
+                margin: "40px auto",
               }}
             >
-              <p style={{ margin: 0, fontSize: 15 }}>
-                Could not load campaigns. Make sure the backend is running.
+              <div style={{ fontSize: 32, marginBottom: 12 }}>⚙️</div>
+              <h3 style={{ margin: "0 0 8px", fontSize: 18, fontWeight: 700, color: "var(--gold-400)" }}>
+                Database not configured yet
+              </h3>
+              <p style={{ margin: "0 0 16px", fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.7 }}>
+                {error.includes("SUPABASE_DB_URL") || error.includes("fetch")
+                  ? "Connect Supabase to see campaigns. The M-Pesa SMS parser on the admin page works right now without a database."
+                  : error}
               </p>
-              <p style={{ margin: "8px 0 0", fontSize: 13, opacity: 0.6 }}>{error}</p>
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                <a href="/admin" className="btn-primary" style={{ fontSize: 14, padding: "10px 20px" }}>
+                  Try the SMS Parser →
+                </a>
+                <a
+                  href="https://supabase.com/dashboard"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn-ghost"
+                  style={{ fontSize: 14, padding: "10px 20px" }}
+                >
+                  Set up Supabase
+                </a>
+              </div>
             </div>
           )}
 

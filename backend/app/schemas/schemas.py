@@ -1,8 +1,8 @@
 """
 Pydantic schemas for request/response validation.
+Works with supabase-py (data returned as plain dicts, not ORM objects).
 """
 
-import uuid
 from decimal import Decimal
 from typing import Literal
 
@@ -18,19 +18,24 @@ class CampaignCreate(BaseModel):
     description: str | None = None
     target_amount: Decimal = Field(..., gt=0)
     category: str | None = None
+    is_private: bool = False
 
 
-class CampaignOut(BaseModel):
-    id: uuid.UUID
+class CampaignResponse(BaseModel):
+    id: str
     title: str
-    description: str | None
-    target_amount: Decimal
-    current_amount: Decimal
-    category: str | None
-    status: str
-    created_at: str
+    description: str | None = None
+    target_amount: float
+    current_amount: float = 0.0
+    category: str | None = None
+    status: str = "active"
+    is_private: bool = False
+    creator_id: str | None = None
+    created_at: str | None = None
 
-    model_config = {"from_attributes": True}
+
+# backward-compat alias
+CampaignOut = CampaignResponse
 
 
 # ---------------------------------------------------------------------------
@@ -42,7 +47,7 @@ class SmsParseRequest(BaseModel):
 
 
 class ContributionCreate(BaseModel):
-    campaign_id: uuid.UUID
+    campaign_id: str
     mpesa_code: str
     amount: Decimal = Field(..., gt=0)
     contributor_name: str | None = None
@@ -50,18 +55,19 @@ class ContributionCreate(BaseModel):
     sms_type: Literal["received", "buygoods", "paybill"] | None = None
 
 
-class ContributionOut(BaseModel):
-    id: uuid.UUID
-    campaign_id: uuid.UUID
-    amount: Decimal
-    contributor_name: str | None
-    phone: str | None
+class ContributionResponse(BaseModel):
+    id: str
+    campaign_id: str
+    amount: float
+    contributor_name: str | None = None
+    phone: str | None = None
     mpesa_code: str
-    sms_type: str | None
-    is_verified: bool
-    created_at: str
+    sms_type: str | None = None
+    is_verified: bool = False
+    created_at: str | None = None
 
-    model_config = {"from_attributes": True}
+
+ContributionOut = ContributionResponse
 
 
 # ---------------------------------------------------------------------------
@@ -69,18 +75,19 @@ class ContributionOut(BaseModel):
 # ---------------------------------------------------------------------------
 
 class ExpenditureCreate(BaseModel):
-    campaign_id: uuid.UUID
+    campaign_id: str
     amount: Decimal = Field(..., gt=0)
     description: str | None = None
     receipt_url: str | None = None
 
 
-class ExpenditureOut(BaseModel):
-    id: uuid.UUID
-    campaign_id: uuid.UUID
-    amount: Decimal
-    description: str | None
-    receipt_url: str | None
-    created_at: str
+class ExpenditureResponse(BaseModel):
+    id: str
+    campaign_id: str
+    amount: float
+    description: str | None = None
+    receipt_url: str | None = None
+    created_at: str | None = None
 
-    model_config = {"from_attributes": True}
+
+ExpenditureOut = ExpenditureResponse

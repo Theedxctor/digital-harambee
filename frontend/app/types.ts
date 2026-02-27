@@ -8,6 +8,7 @@ export interface Campaign {
     current_amount: number;
     category: string | null;
     status: "active" | "closed";
+    is_private?: boolean;
     created_at: string;
 }
 
